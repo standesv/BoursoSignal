@@ -84,6 +84,8 @@ fun InstrumentDetailScreen(
     val signals by container.signalRepository.observeForTicker(ticker).collectAsState(initial = emptyList())
     val paperPositions by container.paperRepository.observePositions().collectAsState(initial = emptyList())
     val paperAccount by container.paperRepository.observeAccount().collectAsState(initial = null)
+    val realPositions by container.portfolioRepository.observePositions().collectAsState(initial = emptyList())
+    var showRealSell by remember { mutableStateOf(false) }
     var manualResult by remember { mutableStateOf<SignalResult?>(null) }
     var paperMsg by remember { mutableStateOf<String?>(null) }
     var selectedRange by remember { mutableStateOf(CHART_RANGES[2]) }
@@ -116,7 +118,9 @@ fun InstrumentDetailScreen(
     val price = candles.lastOrNull()?.close ?: 0.0
     val cash = paperAccount?.cash ?: 0.0
     val enabled = paperAccount?.enabled == true
-    val heldQty = paperPositions.firstOrNull { it.ticker == ticker }?.quantity ?: 0.0
+    val paperPos = paperPositions.firstOrNull { it.ticker == ticker }
+    val heldQty = paperPos?.quantity ?: 0.0
+    val realPos = realPositions.firstOrNull { it.ticker == ticker }
 
     Scaffold(
         topBar = {
@@ -172,6 +176,12 @@ fun InstrumentDetailScreen(
                 ) { Text("Acheter en test") }
                 OutlinedButton(onClick = { if (price > 0) orderMode = "SELL" }, enabled = heldQty > 0, modifier = Modifier.weight(1f)) { Text("Vendre en test") }
             }
+            // Position réelle détenue : enregistrer la vente faite chez le courtier (même fenêtre que le Portefeuille).
+            if (realPos != null) {
+                OutlinedButton(onClick = { showRealSell = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Enregistrer une vente réelle (${"%.0f".format(realPos.quantity)} détenue(s))")
+                }
+            }
             paperMsg?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
 
             OutlinedButton(onClick = { onBacktest(ticker) }, modifier = Modifier.fillMaxWidth()) { Text("Backtester cette stratégie") }
@@ -214,7 +224,44 @@ fun InstrumentDetailScreen(
             }
         }
 
-        if (orderMode != null) {
+        // Vente test : même fenêtre que depuis le Portefeuille (PRU, frais, produit net, plus/moins-value).
+        if (orderMode == "SELL" && paperPos != null && price > 0) {
+            SellPaperDialog(
+                ticker = ticker,
+                name = name,
+                heldQty = paperPos.quantity,
+                price = price,
+                avgPrice = paperPos.avgPrice,
+                feeProfile = container.settings.activeFeeProfile(),
+                onDismiss = { orderMode = null },
+                onConfirm = { qty ->
+                    scope.launch {
+                        val n = if (qty >= floor(paperPos.quantity).toInt()) container.paperRepository.sellAll(ticker, price)
+                        else container.paperRepository.sellShares(ticker, price, qty)
+                        paperMsg = sellMsg(n)
+                    }
+                    orderMode = null
+                },
+            )
+        }
+        if (showRealSell && realPos != null) {
+            SellRealDialog(
+                ticker = ticker,
+                name = name,
+                heldQty = realPos.quantity,
+                price = if (price > 0) price else realPos.avgPrice,
+                avgPrice = realPos.avgPrice,
+                onDismiss = { showRealSell = false },
+                onConfirm = { qty, px, fees ->
+                    scope.launch {
+                        container.portfolioRepository.recordTransaction(ticker, "SELL", qty, px, fees, java.time.LocalDate.now().toString())
+                        paperMsg = "Vente réelle enregistrée : ${"%.0f".format(qty)} action(s) à ${"%.2f".format(px)} €."
+                    }
+                    showRealSell = false
+                },
+            )
+        }
+        if (orderMode == "BUY") {
             val sheetState = rememberModalBottomSheetState()
             ModalBottomSheet(onDismissRequest = { orderMode = null }, sheetState = sheetState) {
                 OrderSheet(

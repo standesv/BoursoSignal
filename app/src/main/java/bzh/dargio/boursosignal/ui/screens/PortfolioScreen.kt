@@ -49,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import bzh.dargio.boursosignal.data.local.PaperPositionEntity
+import bzh.dargio.boursosignal.data.local.PaperTradeEntity
 import bzh.dargio.boursosignal.data.local.PositionEntity
 import bzh.dargio.boursosignal.data.local.TransactionEntity
 import bzh.dargio.boursosignal.data.universe.UniverseEntry
@@ -57,6 +58,8 @@ import bzh.dargio.boursosignal.work.PositionAlerts
 import bzh.dargio.boursosignal.domain.signals.Diversification
 import bzh.dargio.boursosignal.domain.signals.ExitAction
 import bzh.dargio.boursosignal.domain.signals.HoldingWeight
+import bzh.dargio.boursosignal.domain.signals.LedgerTrade
+import bzh.dargio.boursosignal.domain.signals.TradeLedger
 import bzh.dargio.boursosignal.domain.signals.ExitAdvice
 import bzh.dargio.boursosignal.domain.signals.ExitAdvisor
 import bzh.dargio.boursosignal.domain.signals.FeeProfile
@@ -229,23 +232,37 @@ private fun RealPortfolio(container: AppContainer, nameOf: (String) -> String, o
         }
 
         Text("Journal des transactions", fontWeight = FontWeight.SemiBold)
+        // Gains/pertes reconstitués en rejouant le journal (PRU frais inclus, comme à la saisie).
+        val ledger = remember(transactions) {
+            TradeLedger.replay(
+                transactions.sortedWith(compareBy<TransactionEntity>({ it.date }, { it.id }))
+                    .map { LedgerTrade(it.id, it.ticker, it.type == "BUY", it.quantity, it.price, it.fees) },
+                feesInPru = true,
+            )
+        }
         if (transactions.isEmpty()) {
             Text("Aucune transaction enregistrée.", style = MaterialTheme.typography.bodySmall)
-        } else transactions.forEach { t ->
-            Card(Modifier.fillMaxWidth()) {
-                Row(Modifier.fillMaxWidth().padding(start = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "${if (t.type == "BUY") "▲ Achat" else "▼ Vente"} ${"%.0f".format(t.quantity)} ${nameOf(t.ticker)} · " +
-                                "${"%.2f".format(t.price)} € · ${t.date}",
-                            fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium,
-                        )
-                        if (t.fees > 0.0) Text("Frais ${"%.2f".format(t.fees)} €", style = MaterialTheme.typography.bodySmall)
-                        PendingOpenNote(t.date, null, now)
-                    }
-                    IconButton(onClick = { deleteTx = t }) { Icon(Icons.Filled.Delete, "Supprimer la ligne") }
-                }
+        } else {
+            RealizedSummaryCard(remember(ledger) { TradeLedger.summary(ledger.values) })
+            transactions.forEach { t ->
+                val held = views.firstOrNull { it.position.ticker == t.ticker }
+                JournalEntryCard(
+                    key = "real-${t.id}",
+                    isBuy = t.type == "BUY",
+                    title = "${if (t.type == "BUY") "▲ Achat" else "▼ Vente"} ${"%.0f".format(t.quantity)} ${nameOf(t.ticker)} · " +
+                        "${"%.2f".format(t.price)} € · ${t.date}",
+                    subtitle = if (t.fees > 0.0) "Frais ${"%.2f".format(t.fees)} €" else null,
+                    detail = ledger[t.id],
+                    quantity = t.quantity,
+                    currentPrice = held?.price,
+                    stillHeld = held != null,
+                    feesInPru = true,
+                    trailing = { IconButton(onClick = { deleteTx = t }) { Icon(Icons.Filled.Delete, "Supprimer la ligne") } },
+                    footer = { PendingOpenNote(t.date, null, now) },
+                )
             }
+            Text("Gains et pertes recalculés à partir du journal : une correction manuelle de position n'y apparaît pas.",
+                style = MaterialTheme.typography.labelSmall)
         }
 
         HorizontalDivider()
@@ -433,26 +450,39 @@ private fun TestPortfolio(container: AppContainer, nameOf: (String) -> String, o
         }
 
         Text("Journal des opérations fictives", fontWeight = FontWeight.SemiBold)
+        // PRU hors frais (comme le courtier simulé) ; les frais d'achat sont imputés aux ventes.
+        val ledger = remember(trades) {
+            TradeLedger.replay(
+                trades.sortedWith(compareBy<PaperTradeEntity>({ it.createdAt }, { it.id }))
+                    .map { LedgerTrade(it.id, it.ticker, it.type == "BUY", it.quantity, it.price, it.fees) },
+                feesInPru = false,
+            )
+        }
         if (trades.isEmpty()) {
             Text("Aucune opération simulée pour l'instant.", style = MaterialTheme.typography.bodySmall)
-        } else trades.forEach { t ->
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp)) {
-                    Text(
-                        "${if (t.type == "BUY") "▲ Achat" else "▼ Vente"} ${"%.0f".format(t.quantity)} ${nameOf(t.ticker)} · " +
-                            "${"%.2f".format(t.price)} € · ${t.date}",
-                        fontWeight = FontWeight.Medium,
-                    )
-                    val sub = buildString {
-                        if (t.fees > 0.0) append("Frais ${"%.2f".format(t.fees)} €")
-                        if (t.reason.isNotBlank()) {
-                            if (isNotEmpty()) append(" · ")
-                            append(t.reason)
-                        }
+        } else {
+            RealizedSummaryCard(remember(ledger) { TradeLedger.summary(ledger.values) })
+            trades.forEach { t ->
+                val sub = buildString {
+                    if (t.fees > 0.0) append("Frais ${"%.2f".format(t.fees)} €")
+                    if (t.reason.isNotBlank()) {
+                        if (isNotEmpty()) append(" · ")
+                        append(t.reason)
                     }
-                    if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall)
-                    PendingOpenNote(t.date, t.createdAt, now)
                 }
+                JournalEntryCard(
+                    key = "paper-${t.id}",
+                    isBuy = t.type == "BUY",
+                    title = "${if (t.type == "BUY") "▲ Achat" else "▼ Vente"} ${"%.0f".format(t.quantity)} ${nameOf(t.ticker)} · " +
+                        "${"%.2f".format(t.price)} € · ${t.date}",
+                    subtitle = sub,
+                    detail = ledger[t.id],
+                    quantity = t.quantity,
+                    currentPrice = enriched[t.ticker]?.price,
+                    stillHeld = positions.any { it.ticker == t.ticker },
+                    feesInPru = false,
+                    footer = { PendingOpenNote(t.date, t.createdAt, now) },
+                )
             }
         }
 
@@ -551,7 +581,7 @@ private fun PendingOpenNote(dateIso: String, createdAtMillis: Long?, now: LocalD
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SellRealDialog(
+internal fun SellRealDialog(
     ticker: String,
     name: String,
     heldQty: Double,
@@ -600,7 +630,7 @@ private fun SellRealDialog(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SellPaperDialog(
+internal fun SellPaperDialog(
     ticker: String,
     name: String,
     heldQty: Double,
@@ -792,7 +822,7 @@ private fun AddTransactionDialog(
 // ---------------------------------------------------------------------------
 
 @Composable
-private fun LineItem(label: String, value: String) {
+internal fun LineItem(label: String, value: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
         Text(value, fontWeight = FontWeight.Medium, maxLines = 1)
@@ -801,10 +831,10 @@ private fun LineItem(label: String, value: String) {
 
 /** Ligne de plus/moins-value réalisée (frais déduits) par rapport au prix de revient. */
 @Composable
-private fun MarginLine(margin: Double, marginPct: Double) {
+internal fun MarginLine(margin: Double, marginPct: Double?, label: String = "Plus/moins-value") {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Plus/moins-value", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        Text("%+.2f € (%+.1f %%)".format(margin, marginPct), fontWeight = FontWeight.Bold, maxLines = 1,
+        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Text("%+.2f €".format(margin) + (marginPct?.let { " (%+.1f %%)".format(it) } ?: ""), fontWeight = FontWeight.Bold, maxLines = 1,
             color = if (margin >= 0) BullGreen else BearRed)
     }
 }
