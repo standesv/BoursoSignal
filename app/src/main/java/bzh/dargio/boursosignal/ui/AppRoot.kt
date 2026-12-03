@@ -97,7 +97,7 @@ fun AppRoot(container: AppContainer, openRoute: String? = null, onRouteOpened: (
             composable(Dest.Portfolio.route) {
                 PortfolioScreen(container, onOpen = { navController.navigate("detail/$it") })
             }
-            composable(Dest.Alerts.route) { AlertsScreen(container, onOpen = { navController.navigate("detail/$it") }) }
+            composable(Dest.Alerts.route) { AlertsScreen(container, onOpen = { navController.navigate("detail/$it") }, onRoute = { navController.navigate(it) }) }
             composable(Dest.Settings.route) {
                 SettingsScreen(
                     container,

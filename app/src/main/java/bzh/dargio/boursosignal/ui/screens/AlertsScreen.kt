@@ -31,8 +31,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import bzh.dargio.boursosignal.data.local.NotificationLogEntity
+import bzh.dargio.boursosignal.data.local.SignalEntity
 import bzh.dargio.boursosignal.di.AppContainer
 import bzh.dargio.boursosignal.ui.theme.BearRed
 import bzh.dargio.boursosignal.ui.theme.BullGreen
@@ -42,11 +45,36 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 private val DATE_TIME = DateTimeFormatter.ofPattern("dd/MM/yyyy 'à' HH'h'mm")
+private val AMBER = Color(0xFFF59E0B)
+private val NEUTRAL = Color(0xFF6B7280)
+
+/** Une ligne de l'écran : signal de la watchlist ou notification envoyée (conseil, prix, marché…). */
+private sealed class AlertItem(val createdAt: Long, val key: String) {
+    class Signal(val s: SignalEntity) : AlertItem(s.createdAt, "s${s.id}")
+    class Sent(val n: NotificationLogEntity) : AlertItem(n.createdAt, "n${n.id}")
+}
+
+private fun stampOf(millis: Long, fallback: String = ""): String =
+    runCatching { Instant.ofEpochMilli(millis).atZone(ZoneId.of("Europe/Paris")).format(DATE_TIME) }.getOrDefault(fallback)
+
+private fun kindLabel(kind: String): Pair<String, Color> = when (kind) {
+    "SELL" -> "▼ VENDRE" to BearRed
+    "TRIM" -> "◐ ALLÉGER" to AMBER
+    "PRICE" -> "● ALERTE DE PRIX" to AMBER
+    "EARNINGS" -> "● RÉSULTATS" to AMBER
+    "MARKET" -> "● MARCHÉ" to NEUTRAL
+    "WEEKLY" -> "● BILAN" to NEUTRAL
+    else -> "● ALERTE" to NEUTRAL
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AlertsScreen(container: AppContainer, onOpen: (String) -> Unit) {
+fun AlertsScreen(container: AppContainer, onOpen: (String) -> Unit, onRoute: (String) -> Unit = {}) {
     val signals by container.signalRepository.observeAll().collectAsState(initial = emptyList())
+    val sent by container.notificationLogRepository.observeAll().collectAsState(initial = emptyList())
+    val items = remember(signals, sent) {
+        (signals.map { AlertItem.Signal(it) } + sent.map { AlertItem.Sent(it) }).sortedByDescending { it.createdAt }
+    }
     val scope = rememberCoroutineScope()
     var confirmClear by remember { mutableStateOf(false) }
 
@@ -55,18 +83,19 @@ fun AlertsScreen(container: AppContainer, onOpen: (String) -> Unit) {
             TopAppBar(
                 title = { Text("Alertes") },
                 actions = {
-                    if (signals.isNotEmpty()) {
+                    if (items.isNotEmpty()) {
                         IconButton(onClick = { confirmClear = true }) { Icon(Icons.Filled.DeleteSweep, "Tout vider") }
                     }
                 },
             )
         },
     ) { padding ->
-        if (signals.isEmpty()) {
+        if (items.isEmpty()) {
             Column(Modifier.fillMaxSize().padding(padding).padding(24.dp)) {
                 Text("Aucune alerte pour l'instant.", style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    "Les alertes apparaissent ici quand le moteur détecte un signal d'achat ou de vente.",
+                    "Chaque notification apparaît ici : signaux d'achat ou de vente, conseils « Vendre » ou « Alléger » " +
+                        "sur tes positions, alertes de prix, résultats, météo du marché et bilan de la semaine.",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -75,29 +104,13 @@ fun AlertsScreen(container: AppContainer, onOpen: (String) -> Unit) {
                 modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(signals, key = { it.id }) { s ->
-                    val buy = s.type == "BUY"
-                    val stamp = runCatching {
-                        Instant.ofEpochMilli(s.createdAt).atZone(ZoneId.of("Europe/Paris")).format(DATE_TIME)
-                    }.getOrDefault(s.date)
-                    Card(Modifier.fillMaxWidth()) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Column(
-                                Modifier.weight(1f).clickable { onOpen(s.ticker) }.padding(start = 16.dp, top = 12.dp, bottom = 12.dp),
-                            ) {
-                                Text(
-                                    "${if (buy) "▲ ACHAT" else "▼ VENTE"} · ${s.ticker}",
-                                    color = if (buy) BullGreen else BearRed,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                                Text("Reçue le $stamp", style = MaterialTheme.typography.labelSmall)
-                                Text("Cours ${"%.2f €".format(s.price)} · séance ${s.date} · score ${"%.1f".format(s.score)}",
-                                    style = MaterialTheme.typography.bodySmall)
-                                Text(s.reasons, style = MaterialTheme.typography.bodyMedium)
-                            }
-                            IconButton(onClick = { scope.launch { container.signalRepository.delete(s.id) } }) {
-                                Icon(Icons.Filled.Delete, "Supprimer cette alerte")
-                            }
+                items(items, key = { it.key }) { item ->
+                    when (item) {
+                        is AlertItem.Signal -> SignalCard(container, item.s, onOpen) {
+                            scope.launch { container.signalRepository.delete(item.s.id) }
+                        }
+                        is AlertItem.Sent -> SentCard(item.n, onOpen, onRoute) {
+                            scope.launch { container.notificationLogRepository.delete(item.n.id) }
                         }
                     }
                 }
@@ -110,7 +123,10 @@ fun AlertsScreen(container: AppContainer, onOpen: (String) -> Unit) {
             onDismissRequest = { confirmClear = false },
             confirmButton = {
                 TextButton(onClick = {
-                    scope.launch { container.signalRepository.clearAll() }
+                    scope.launch {
+                        container.signalRepository.clearAll()
+                        container.notificationLogRepository.clearAll()
+                    }
                     confirmClear = false
                 }) { Text("Tout vider") }
             },
@@ -118,5 +134,52 @@ fun AlertsScreen(container: AppContainer, onOpen: (String) -> Unit) {
             title = { Text("Vider les alertes ?") },
             text = { Text("Toutes les alertes seront effacées. Cela n'affecte ni tes positions ni tes portefeuilles.") },
         )
+    }
+}
+
+@Composable
+private fun SignalCard(container: AppContainer, s: SignalEntity, onOpen: (String) -> Unit, onDelete: () -> Unit) {
+    val buy = s.type == "BUY"
+    val name = remember(s.ticker) { container.marketScannerService.displayName(s.ticker).ifBlank { s.ticker } }
+    Card(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).clickable { onOpen(s.ticker) }.padding(start = 16.dp, top = 12.dp, bottom = 12.dp)) {
+                Text(
+                    "${if (buy) "▲ ACHAT" else "▼ VENTE"} · $name",
+                    color = if (buy) BullGreen else BearRed,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text("Reçue le ${stampOf(s.createdAt, s.date)}", style = MaterialTheme.typography.labelSmall)
+                Text("Cours ${"%.2f €".format(s.price)} · séance ${s.date} · score ${"%.1f".format(s.score)}",
+                    style = MaterialTheme.typography.bodySmall)
+                Text(s.reasons, style = MaterialTheme.typography.bodyMedium)
+            }
+            IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, "Supprimer cette alerte") }
+        }
+    }
+}
+
+@Composable
+private fun SentCard(n: NotificationLogEntity, onOpen: (String) -> Unit, onRoute: (String) -> Unit, onDelete: () -> Unit) {
+    val (label, color) = kindLabel(n.kind)
+    val target: (() -> Unit)? = when {
+        n.ticker != null -> { { onOpen(n.ticker) } }
+        n.route != null -> { { onRoute(n.route) } }
+        else -> null
+    }
+    Card(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(
+                Modifier.weight(1f)
+                    .then(if (target != null) Modifier.clickable { target() } else Modifier)
+                    .padding(start = 16.dp, top = 12.dp, bottom = 12.dp),
+            ) {
+                Text(label, color = color, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                Text(n.title, fontWeight = FontWeight.SemiBold)
+                Text("Reçue le ${stampOf(n.createdAt)}", style = MaterialTheme.typography.labelSmall)
+                if (n.body.isNotBlank()) Text(n.body, style = MaterialTheme.typography.bodyMedium)
+            }
+            IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, "Supprimer cette alerte") }
+        }
     }
 }

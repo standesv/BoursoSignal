@@ -9,6 +9,7 @@ import bzh.dargio.boursosignal.data.repo.AdviceRepository
 import bzh.dargio.boursosignal.data.repo.CalendarRepository
 import bzh.dargio.boursosignal.data.repo.PriceAlertRepository
 import bzh.dargio.boursosignal.data.repo.MarketRepository
+import bzh.dargio.boursosignal.data.repo.NotificationLogRepository
 import bzh.dargio.boursosignal.data.repo.PaperRepository
 import bzh.dargio.boursosignal.data.repo.PortfolioRepository
 import bzh.dargio.boursosignal.data.repo.SignalRepository
@@ -39,6 +40,7 @@ class AppContainer(context: Context) {
     val universeProvider = UniverseProvider(context)
     val newsProvider = NewsProvider()
     val adviceRepository = AdviceRepository(db.adviceDao())
+    val notificationLogRepository = NotificationLogRepository(db.notificationLogDao())
     val priceAlertRepository = PriceAlertRepository(db.priceAlertDao())
     val calendarRepository = CalendarRepository(CalendarProvider(), settings)
 

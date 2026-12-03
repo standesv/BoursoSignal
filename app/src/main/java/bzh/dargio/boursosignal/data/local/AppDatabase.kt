@@ -21,8 +21,9 @@ import bzh.dargio.boursosignal.domain.signals.StrategyConfig
         PaperTradeEntity::class,
         AdviceLogEntity::class,
         PriceAlertEntity::class,
+        NotificationLogEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -34,6 +35,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun paperDao(): PaperDao
     abstract fun adviceDao(): AdviceDao
     abstract fun priceAlertDao(): PriceAlertDao
+    abstract fun notificationLogDao(): NotificationLogDao
 
     companion object {
         /**
@@ -49,7 +51,7 @@ abstract class AppDatabase : RoomDatabase() {
          */
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "boursosignal.db")
-                .addMigrations(MIGRATION_4_5) // v3 : bilan des conseils + alertes de prix (données conservées)
+                .addMigrations(MIGRATION_4_5, MIGRATION_5_6) // v3 : bilan + alertes de prix ; v6 : historique des notifications
                 .fallbackToDestructiveMigrationOnDowngrade()
                 .build()
     }
