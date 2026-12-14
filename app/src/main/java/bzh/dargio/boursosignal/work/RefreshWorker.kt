@@ -42,6 +42,12 @@ class RefreshWorker(appContext: Context, params: WorkerParameters) : CoroutineWo
             // (a) Signaux de la watchlist : uniquement dans la plage autorisée.
             if (inWindow) {
                 container.signalRepository.unhandled().forEachIndexed { index, s ->
+                    val where = PositionAlerts.heldWhere(container, s.ticker)
+                    // Vente déjà faite entre la détection et l'envoi : on n'alerte pas.
+                    if (s.type == SignalType.SELL.name && where == null) {
+                        container.signalRepository.setHandled(s.id, true)
+                        return@forEachIndexed
+                    }
                     Notifications.notifySignal(
                         context = applicationContext,
                         id = (s.ticker.hashCode() and 0xffff) + index,
@@ -49,6 +55,7 @@ class RefreshWorker(appContext: Context, params: WorkerParameters) : CoroutineWo
                         name = PositionAlerts.displayName(container, s.ticker),
                         type = runCatching { SignalType.valueOf(s.type) }.getOrDefault(SignalType.NONE),
                         reasons = s.reasons,
+                        where = where,
                     )
                     container.signalRepository.setHandled(s.id, true)
                 }

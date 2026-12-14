@@ -32,21 +32,38 @@ object Notifications {
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
-    /** Signal d'achat / de vente sur une valeur suivie. Appui → fiche de la valeur. */
-    fun notifySignal(context: Context, id: Int, ticker: String, name: String, type: SignalType, reasons: String) {
+    /**
+     * Signal d'achat / de vente sur une valeur suivie. Appui → fiche de la valeur.
+     * @param where portefeuille concerné (« Réel », « Test », « Réel + Test ») si la valeur est détenue.
+     */
+    fun notifySignal(context: Context, id: Int, ticker: String, name: String, type: SignalType, reasons: String, where: String? = null) {
         val sens = if (type == SignalType.BUY) "Achat" else "Vente"
-        push(context, id, "Signal d'${sens.lowercase()} · $name", "$reasons — appuie pour ouvrir la fiche.", ticker)
+        push(context, id, prefix(where) + "Signal d'${sens.lowercase()} · $name", "$reasons. Appuie pour ouvrir la fiche.", ticker)
     }
 
-    /** Conseil de vente sur une position détenue. Appui → fiche de la valeur. */
-    fun notifyExit(context: Context, id: Int, ticker: String, name: String, reason: String, label: String = "") {
-        push(context, id, "Vendre $name ?$label", "$reason — appuie pour ouvrir la fiche et vendre.", ticker, kind = "SELL")
+    /** « Réel · » / « Test · » en tête de titre : visible même quand Android tronque la notification. */
+    private fun prefix(where: String?): String = if (where.isNullOrBlank()) "" else "$where · "
+
+    /** Libellé du portefeuille concerné par un conseil. */
+    fun portfolioLabel(isTest: Boolean): String = if (isTest) "Test" else "Réel"
+
+    /** Conseil de vente sur une position détenue (réelle ou test). Appui → fiche de la valeur. */
+    fun notifyExit(context: Context, id: Int, ticker: String, name: String, reason: String, isTest: Boolean) {
+        val hint = if (isTest) "" else " Déjà vendu chez ton courtier ? Enregistre la vente dans le Portefeuille pour arrêter cette alerte."
+        push(context, id, prefix(portfolioLabel(isTest)) + "Vendre $name ?",
+            "$reason. Appuie pour ouvrir la fiche et vendre.$hint", ticker, kind = "SELL")
     }
 
     /** Conseil d'allègement (prendre une partie des gains). Appui → fiche de la valeur. */
-    fun notifyTrim(context: Context, id: Int, ticker: String, name: String, reason: String, label: String = "") {
-        push(context, id, "Alléger $name ?$label",
-            "$reason — vends ~la moitié pour sécuriser une partie des gains. Appuie pour ouvrir la fiche.", ticker, kind = "TRIM")
+    fun notifyTrim(context: Context, id: Int, ticker: String, name: String, reason: String, isTest: Boolean) {
+        push(context, id, prefix(portfolioLabel(isTest)) + "Alléger $name ?",
+            "$reason : vends ~la moitié pour sécuriser une partie des gains. Appuie pour ouvrir la fiche.", ticker, kind = "TRIM")
+    }
+
+    /** Retire de la barre de notifications les conseils Vendre / Alléger d'une position soldée. */
+    fun cancelExit(context: Context, ticker: String, isTest: Boolean) {
+        val base = (ticker.hashCode() and 0xffff) + (if (isTest) 10 else 0)
+        runCatching { NotificationManagerCompat.from(context).apply { cancel(base + 1); cancel(base + 4) } }
     }
 
     /** Alerte de prix franchie (§23-5). Appui → fiche de la valeur. */
@@ -57,8 +74,8 @@ object Notifications {
     }
 
     /** Publication de résultats proche sur une position détenue (§23-4). */
-    fun notifyEarnings(context: Context, ticker: String, name: String, isoDate: String) {
-        push(context, (ticker.hashCode() and 0xffff) + 20, "Résultats de $name le ${frDate(isoDate)}",
+    fun notifyEarnings(context: Context, ticker: String, name: String, isoDate: String, where: String? = null) {
+        push(context, (ticker.hashCode() and 0xffff) + 20, prefix(where) + "Résultats de $name le ${frDate(isoDate)}",
             "Publication proche : forte volatilité possible. Vérifie ta position et ton stop. Appuie pour ouvrir la fiche.", ticker, kind = "EARNINGS")
     }
 
@@ -69,7 +86,7 @@ object Notifications {
 
     /** Texte de l'historique : sans l'invitation « appuie pour ouvrir… » propre à la notification. */
     internal fun logText(body: String): String =
-        body.replace(Regex("\\s*(—\\s*)?[Aa]ppuie pour ouvrir[^.]*\\.?"), "").trim()
+        body.replace(Regex("\\s*(—\\s*)?[Aa]ppuie pour ouvrir[^.]*\\.?"), "").replace(Regex("\\s+"), " ").trim()
 
     private fun eur(v: Double): String = String.format(java.util.Locale.FRANCE, "%.2f €", v)
 

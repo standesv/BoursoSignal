@@ -29,6 +29,8 @@ class SignalRefresher(
     private val strategies: StrategyRepository,
     private val portfolio: PortfolioRepository,
     private val signals: SignalRepository,
+    /** Valeur détenue en réel OU en test ? Un signal de vente n'a de sens que si on détient la valeur. */
+    private val isHeld: suspend (String) -> Boolean = { portfolio.position(it) != null },
 ) {
 
     /** Évalue toute la watchlist et renvoie les signaux nouvellement émis. */
@@ -48,6 +50,9 @@ class SignalRefresher(
             val avgEntry = portfolio.position(instrument.ticker)?.avgPrice
             val result = engine.evaluate(candles, avgEntry, regime)
             if (result.type == SignalType.NONE) continue
+            // Pas de « signal de vente » sur une valeur qu'on ne détient pas (ou plus) :
+            // ce serait une fausse alerte « vendre » après une vente déjà faite.
+            if (result.type == SignalType.SELL && !isHeld(instrument.ticker)) continue
             // Cohérence avec Idées (§23-3) : pas de signal d'achat si une résistance proche limite le gain.
             if (result.type == SignalType.BUY && config.useTradePlanFilter) {
                 val plan = TradePlanner.plan(candles, config)

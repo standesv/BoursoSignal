@@ -1,6 +1,7 @@
 package bzh.dargio.boursosignal.di
 
 import android.content.Context
+import kotlinx.coroutines.flow.first
 import bzh.dargio.boursosignal.data.local.AppDatabase
 import bzh.dargio.boursosignal.data.prefs.SettingsStore
 import bzh.dargio.boursosignal.data.remote.CalendarProvider
@@ -50,6 +51,10 @@ class AppContainer(context: Context) {
         strategies = strategyRepository,
         portfolio = portfolioRepository,
         signals = signalRepository,
+        isHeld = { t ->
+            portfolioRepository.position(t) != null ||
+                (paperRepository.isEnabled() && paperRepository.observePositions().first().any { it.ticker == t })
+        },
     )
 
     val paperTradingService = PaperTradingService(paperRepository)

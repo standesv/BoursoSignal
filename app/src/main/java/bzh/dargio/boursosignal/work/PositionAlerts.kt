@@ -59,7 +59,7 @@ object PositionAlerts {
      * @param allowSell autorise l'alerte « Vendre » à cet instant
      * @param allowTrim autorise l'alerte « Alléger » à cet instant
      */
-    fun notifyIfNew(
+    suspend fun notifyIfNew(
         context: Context,
         container: AppContainer,
         ticker: String,
@@ -69,23 +69,50 @@ object PositionAlerts {
         allowTrim: Boolean,
     ) {
         val settings = container.settings
-        if (!settings.notificationsEnabled) return
         val dedupKey = if (isTest) "test:$ticker" else ticker
-        val label = if (isTest) " (portefeuille test)" else ""
+        // Garde-fou « déjà vendu » : on relit la position juste avant d'alerter. Un calcul
+        // lancé avant la vente (écran ouvert, tâche de fond en cours) ne doit rien envoyer.
+        if (!isStillHeld(container, ticker, isTest)) {
+            settings.setLastExitNotified(dedupKey, null)
+            Notifications.cancelExit(context, ticker, isTest)
+            return
+        }
+        if (!settings.notificationsEnabled) return
         val baseId = (ticker.hashCode() and 0xffff) + (if (isTest) 10 else 0)
         val reason = advice.reasons.firstOrNull() ?: "Conditions réunies"
         val already = settings.lastExitNotified(dedupKey)
         val key = advice.action.name
         when (advice.action) {
             ExitAction.SELL -> if (key != already && allowSell) {
-                Notifications.notifyExit(context, baseId + 1, ticker, displayName(container, ticker), reason, label)
+                Notifications.notifyExit(context, baseId + 1, ticker, displayName(container, ticker), reason, isTest)
                 settings.setLastExitNotified(dedupKey, key)
             }
             ExitAction.TRIM -> if (key != already && allowTrim) {
-                Notifications.notifyTrim(context, baseId + 4, ticker, displayName(container, ticker), reason, label)
+                Notifications.notifyTrim(context, baseId + 4, ticker, displayName(container, ticker), reason, isTest)
                 settings.setLastExitNotified(dedupKey, key)
             }
             ExitAction.HOLD -> settings.setLastExitNotified(dedupKey, null)
+        }
+    }
+
+    /** La position est-elle toujours détenue (lecture fraîche de la base) ? */
+    suspend fun isStillHeld(container: AppContainer, ticker: String, isTest: Boolean): Boolean =
+        if (isTest) {
+            container.paperRepository.isEnabled() &&
+                container.paperRepository.observePositions().first().any { it.ticker == ticker && it.quantity > 1e-9 }
+        } else {
+            (container.portfolioRepository.position(ticker)?.quantity ?: 0.0) > 1e-9
+        }
+
+    /** Portefeuille(s) où la valeur est détenue : « Réel », « Test », « Réel + Test » ou null. */
+    suspend fun heldWhere(container: AppContainer, ticker: String): String? {
+        val real = isStillHeld(container, ticker, false)
+        val test = isStillHeld(container, ticker, true)
+        return when {
+            real && test -> "Réel + Test"
+            real -> "Réel"
+            test -> "Test"
+            else -> null
         }
     }
 
@@ -131,7 +158,7 @@ object PositionAlerts {
         val date = events.earningsDate ?: return
         if (!EarningsGuard.earningsSoon(today, events, days)) return
         if (container.settings.earningsNotified(ticker) == date) return
-        Notifications.notifyEarnings(context, ticker, displayName(container, ticker), date)
+        Notifications.notifyEarnings(context, ticker, displayName(container, ticker), date, heldWhere(container, ticker))
         container.settings.setEarningsNotified(ticker, date)
     }
 

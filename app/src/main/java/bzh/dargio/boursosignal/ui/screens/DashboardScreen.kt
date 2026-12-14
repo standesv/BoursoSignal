@@ -218,9 +218,12 @@ private fun OpportunityCard(
     }
 
     Card(Modifier.fillMaxWidth().clickable { onOpen() }) {
-        Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f)) {
                 Text(name, fontWeight = FontWeight.SemiBold)
+                // Le conseil a sa propre ligne : un libellé long (« Alléger fortement… ») ne doit
+                // plus écraser la colonne du nom.
+                Text(reco.label, color = color, fontWeight = FontWeight.Bold)
                 Text("${opp.ticker} · Risque ${Analyzer.riskLabel(opp.risk)}", style = MaterialTheme.typography.labelSmall, color = riskColor(opp.risk))
                 if (peaSector.isNotBlank()) Text(peaSector, style = MaterialTheme.typography.labelSmall, color = GREY)
                 if (held != null) {
@@ -236,8 +239,7 @@ private fun OpportunityCard(
                 if (planText != null) Text(planText, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
             }
             Column(horizontalAlignment = Alignment.End) {
-                Text(reco.label, color = color, fontWeight = FontWeight.Bold)
-                Text("%.2f €".format(opp.price), style = MaterialTheme.typography.bodySmall)
+                Text("%.2f €".format(opp.price), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1)
                 IconButton(onClick = onAdd) {
                     if (isAdded) Icon(Icons.Filled.Check, "Suivie") else Icon(Icons.Filled.Add, "Suivre cette valeur")
                 }

@@ -65,7 +65,7 @@ fun WatchlistScreen(container: AppContainer, onOpen: (String) -> Unit, onSearch:
                 items(state.rows, key = { it.ticker }) { row ->
                     Card(Modifier.fillMaxWidth().clickable { onOpen(row.ticker) }) {
                         Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Column {
+                            Column(Modifier.weight(1f)) {
                                 Text(row.ticker, fontWeight = FontWeight.SemiBold)
                                 Text(row.name, style = MaterialTheme.typography.bodySmall)
                                 row.signalLabel?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
