@@ -4,6 +4,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -93,6 +95,7 @@ fun PortfolioScreen(container: AppContainer, onOpen: (String) -> Unit) {
     var mode by remember { mutableStateOf(PortfolioMode.REAL) }
     var showAdd by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val cashState by container.portfolioRepository.observeCash().collectAsState(initial = null)
 
     // Noms d'entreprises résolus depuis l'univers Euronext (asset local), repli sur le scanner.
     val names by produceState(initialValue = emptyMap<String, String>()) {
@@ -134,9 +137,10 @@ fun PortfolioScreen(container: AppContainer, onOpen: (String) -> Unit) {
     if (showAdd) {
         AddTransactionDialog(
             container = container,
+            cashKnown = cashState != null,
             onDismiss = { showAdd = false },
-            onConfirm = { ticker, type, qty, price, fees, date ->
-                scope.launch { container.portfolioRepository.recordTransaction(ticker.uppercase(), type, qty, price, fees, date) }
+            onConfirm = { ticker, type, qty, price, fees, date, cashBefore ->
+                scope.launch { container.portfolioRepository.recordTransaction(ticker.uppercase(), type, qty, price, fees, date, cashBefore) }
                 showAdd = false
             },
         )
@@ -194,7 +198,15 @@ private fun RealPortfolio(container: AppContainer, nameOf: (String) -> String, o
                 }
                 Text("%.2f €".format(total), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 HorizontalDivider()
-                LineItem("Solde disponible (liquidités)", if (cash == null) "— à définir" else "%.2f €".format(cash))
+                LineItem("Solde disponible (liquidités)", if (cash == null) "à définir" else "%.2f €".format(cash))
+                if (cash == null) {
+                    Text(
+                        "Liquidités non suivies : tes achats et ventes ne peuvent pas les mettre à jour tant que le " +
+                            "point de départ est inconnu. Touche « Définir les liquidités » et saisis ton solde espèces " +
+                            "actuel chez Boursorama ; ensuite chaque achat le débite et chaque vente le crédite.",
+                        style = MaterialTheme.typography.bodySmall, color = AMBER,
+                    )
+                }
                 LineItem("Positions (valeur actuelle)", "%.2f €".format(positionsValue))
                 Text("P/L latent : %+.2f € (%+.1f %%)".format(pnl, if (invested > 0) pnl / invested * 100 else 0.0),
                     color = if (pnl >= 0) BullGreen else BearRed)
@@ -267,10 +279,12 @@ private fun RealPortfolio(container: AppContainer, nameOf: (String) -> String, o
 
         HorizontalDivider()
         Text(
-            "Les liquidités sont débitées/créditées automatiquement à chaque transaction (frais inclus). " +
+            "Une fois définies, les liquidités sont débitées/créditées automatiquement à chaque transaction (frais inclus). " +
                 "Modifie ou supprime une position en cas d'erreur de saisie.",
             style = MaterialTheme.typography.labelSmall,
         )
+        // Marge de fin : le bouton + ne doit pas masquer la dernière ligne du journal.
+        Spacer(Modifier.height(88.dp))
     }
 
     // --- Dialogues ---
@@ -292,8 +306,9 @@ private fun RealPortfolio(container: AppContainer, nameOf: (String) -> String, o
             price = v.price ?: v.position.avgPrice,
             avgPrice = v.position.avgPrice,
             onDismiss = { sellPos = null },
-            onConfirm = { qty, price, fees ->
-                scope.launch { container.portfolioRepository.recordTransaction(v.position.ticker, "SELL", qty, price, fees, LocalDate.now().toString()) }
+            cashKnown = cash != null,
+            onConfirm = { qty, price, fees, cashBefore ->
+                scope.launch { container.portfolioRepository.recordTransaction(v.position.ticker, "SELL", qty, price, fees, LocalDate.now().toString(), cashBefore) }
                 sellPos = null
             },
         )
@@ -588,9 +603,12 @@ internal fun SellRealDialog(
     price: Double,
     avgPrice: Double,
     onDismiss: () -> Unit,
-    onConfirm: (qty: Double, price: Double, fees: Double) -> Unit,
+    cashKnown: Boolean = true,
+    onConfirm: (qty: Double, price: Double, fees: Double, cashBefore: Double?) -> Unit,
 ) {
     val held = heldQty
+    var cashText by remember { mutableStateOf("") }
+    val cashBefore = cashText.replace(',', '.').toDoubleOrNull()
     var qtyText by remember { mutableStateOf("%.0f".format(held)) }
     var priceText by remember { mutableStateOf("%.2f".format(price)) }
     var feesText by remember { mutableStateOf("0") }
@@ -604,7 +622,7 @@ internal fun SellRealDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = { if (qty > 0) onConfirm(qty, px, fees) }, enabled = qty > 0) { Text("Vendre") } },
+        confirmButton = { TextButton(onClick = { if (qty > 0) onConfirm(qty, px, fees, cashBefore) }, enabled = qty > 0) { Text("Vendre") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } },
         title = { Text("Vendre $name") },
         text = {
@@ -620,9 +638,11 @@ internal fun SellRealDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(feesText, { feesText = it.filter { c -> c.isDigit() || c == '.' || c == ',' } }, label = { Text("Frais réels (€)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+                if (!cashKnown) CashStartField(cashText) { cashText = it }
                 HorizontalDivider()
                 LineItem("Produit net estimé", "%.2f €".format(proceeds))
                 MarginLine(margin, marginPct)
+                if (!cashKnown && cashBefore != null) LineItem("Liquidités après la vente", "%.2f €".format(cashBefore + proceeds))
             }
         },
     )
@@ -750,9 +770,11 @@ private fun ConfirmDialog(title: String, message: String, onDismiss: () -> Unit,
 @Composable
 private fun AddTransactionDialog(
     container: AppContainer,
+    cashKnown: Boolean,
     onDismiss: () -> Unit,
-    onConfirm: (ticker: String, type: String, qty: Double, price: Double, fees: Double, date: String) -> Unit,
+    onConfirm: (ticker: String, type: String, qty: Double, price: Double, fees: Double, date: String, cashBefore: Double?) -> Unit,
 ) {
+    var cashText by remember { mutableStateOf("") }
     var ticker by remember { mutableStateOf("") }
     var type by remember { mutableStateOf("BUY") }
     var qty by remember { mutableStateOf("") }
@@ -774,7 +796,8 @@ private fun AddTransactionDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
             TextButton(onClick = {
-                onConfirm(ticker, type, qty.toDoubleOrNull() ?: 0.0, price.replace(',', '.').toDoubleOrNull() ?: 0.0, fees.replace(',', '.').toDoubleOrNull() ?: 0.0, date)
+                onConfirm(ticker, type, qty.toDoubleOrNull() ?: 0.0, price.replace(',', '.').toDoubleOrNull() ?: 0.0,
+                    fees.replace(',', '.').toDoubleOrNull() ?: 0.0, date, cashText.replace(',', '.').toDoubleOrNull())
             }) { Text("Enregistrer") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } },
@@ -812,6 +835,7 @@ private fun AddTransactionDialog(
                 OutlinedTextField(qty, { qty = it }, label = { Text("Quantité") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(price, { price = it }, label = { Text("Prix unitaire (€)") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(fees, { fees = it }, label = { Text("Frais (€)") }, modifier = Modifier.fillMaxWidth())
+                if (!cashKnown) CashStartField(cashText) { cashText = it }
             }
         },
     )
@@ -820,6 +844,18 @@ private fun AddTransactionDialog(
 // ---------------------------------------------------------------------------
 // Helpers partagés
 // ---------------------------------------------------------------------------
+
+/** Saisie du solde espèces de départ quand les liquidités ne sont pas encore suivies. */
+@Composable
+private fun CashStartField(value: String, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value, { onChange(it.filter { c -> c.isDigit() || c == '.' || c == ',' }) },
+        label = { Text("Liquidités AVANT l'opération (€)") },
+        supportingText = { Text("Facultatif. Ton solde espèces chez Boursorama avant cette opération : l'app le tiendra ensuite à jour.") },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
 
 @Composable
 internal fun LineItem(label: String, value: String) {

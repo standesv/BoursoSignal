@@ -36,7 +36,14 @@ class PortfolioRepository(private val dao: PortfolioDao) {
         price: Double,
         fees: Double,
         date: String,
+        /** Liquidités chez le courtier AVANT cette opération, si elles n'étaient pas encore suivies. */
+        cashBefore: Double? = null,
     ) {
+        // Point de départ du suivi des liquidités : sans lui, les achats/ventes ne peuvent
+        // pas mettre à jour le solde (on ne connaît pas le montant de départ).
+        if (cashBefore != null && dao.cashRow() == null) {
+            dao.upsertCash(PortfolioCashEntity(id = 0, cash = cashBefore, initialized = true))
+        }
         dao.insertTransaction(
             TransactionEntity(ticker = ticker, type = type, quantity = quantity, price = price, fees = fees, date = date)
         )

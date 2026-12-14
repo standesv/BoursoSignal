@@ -85,6 +85,7 @@ fun InstrumentDetailScreen(
     val paperPositions by container.paperRepository.observePositions().collectAsState(initial = emptyList())
     val paperAccount by container.paperRepository.observeAccount().collectAsState(initial = null)
     val realPositions by container.portfolioRepository.observePositions().collectAsState(initial = emptyList())
+    val realCash by container.portfolioRepository.observeCash().collectAsState(initial = null)
     var showRealSell by remember { mutableStateOf(false) }
     var manualResult by remember { mutableStateOf<SignalResult?>(null) }
     var paperMsg by remember { mutableStateOf<String?>(null) }
@@ -252,9 +253,10 @@ fun InstrumentDetailScreen(
                 price = if (price > 0) price else realPos.avgPrice,
                 avgPrice = realPos.avgPrice,
                 onDismiss = { showRealSell = false },
-                onConfirm = { qty, px, fees ->
+                cashKnown = realCash != null,
+                onConfirm = { qty, px, fees, cashBefore ->
                     scope.launch {
-                        container.portfolioRepository.recordTransaction(ticker, "SELL", qty, px, fees, java.time.LocalDate.now().toString())
+                        container.portfolioRepository.recordTransaction(ticker, "SELL", qty, px, fees, java.time.LocalDate.now().toString(), cashBefore)
                         paperMsg = "Vente réelle enregistrée : ${"%.0f".format(qty)} action(s) à ${"%.2f".format(px)} €."
                     }
                     showRealSell = false
