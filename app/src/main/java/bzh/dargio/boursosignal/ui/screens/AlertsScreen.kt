@@ -64,6 +64,9 @@ private fun kindLabel(kind: String): Pair<String, Color> = when (kind) {
     "EARNINGS" -> "● RÉSULTATS" to AMBER
     "MARKET" -> "● MARCHÉ" to NEUTRAL
     "WEEKLY" -> "● BILAN" to NEUTRAL
+    "AUTO_BUY" -> "▲ PILOTE AUTO · ACHAT" to BullGreen
+    "AUTO_TRIM" -> "◐ PILOTE AUTO · ALLÈGEMENT" to AMBER
+    "AUTO_SELL" -> "▼ PILOTE AUTO · VENTE" to BearRed
     else -> "● ALERTE" to NEUTRAL
 }
 
@@ -95,7 +98,7 @@ fun AlertsScreen(container: AppContainer, onOpen: (String) -> Unit, onRoute: (St
                 Text("Aucune alerte pour l'instant.", style = MaterialTheme.typography.bodyMedium)
                 Text(
                     "Chaque notification apparaît ici : signaux d'achat ou de vente, conseils « Vendre » ou « Alléger » " +
-                        "sur tes positions, alertes de prix, résultats, météo du marché et bilan de la semaine.",
+                        "sur tes positions, ordres du pilote automatique (test), alertes de prix, résultats, météo du marché et bilan.",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }

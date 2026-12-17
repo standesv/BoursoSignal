@@ -109,6 +109,10 @@ object PositionWatch {
         PositionAlerts.checkRegime(context, container, now, refreshIndex = true)
         val pending = PositionAlerts.checkHeld(context, container, now)
         PositionAlerts.checkPriceAlerts(context, container, now)
+        // Pilote automatique (test) : ventes tout de suite ; achats seulement si les idées
+        // sont fraîches, sinon un passage complet (scan + ordres) est lancé en tâche de fond.
+        AutoPilotRunner.run(context, container, now)
+        if (AutoPilotRunner.needsFreshScan(container, now)) AutoPilotWorker.enqueue(context)
         container.settings.lastScanAt = System.currentTimeMillis()
         WidgetSnapshot.refresh(context, container, pending)
     }

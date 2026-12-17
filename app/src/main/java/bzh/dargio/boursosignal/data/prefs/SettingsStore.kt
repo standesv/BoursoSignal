@@ -96,6 +96,39 @@ class SettingsStore(context: Context) {
     }
 
     /** Idées : ne proposer que des valeurs éligibles au PEA. */
+    // --- Pilote automatique : portefeuille TEST uniquement, jamais le réel ---
+
+    var autoPilotEnabled: Boolean
+        get() = prefs.getBoolean("auto_enabled", false)
+        set(value) = prefs.edit().putBoolean("auto_enabled", value).apply()
+
+    var autoBuyEnabled: Boolean
+        get() = prefs.getBoolean("auto_buy", true)
+        set(value) = prefs.edit().putBoolean("auto_buy", value).apply()
+
+    var autoSellEnabled: Boolean
+        get() = prefs.getBoolean("auto_sell", true)
+        set(value) = prefs.edit().putBoolean("auto_sell", value).apply()
+
+    var autoMaxPositions: Int
+        get() = prefs.getInt("auto_max_positions", 6)
+        set(value) = prefs.edit().putInt("auto_max_positions", value.coerceIn(1, 20)).apply()
+
+    var autoMaxBuysPerDay: Int
+        get() = prefs.getInt("auto_max_buys_day", 2)
+        set(value) = prefs.edit().putInt("auto_max_buys_day", value.coerceIn(1, 10)).apply()
+
+    var autoCashReservePct: Int
+        get() = prefs.getInt("auto_cash_reserve", 10)
+        set(value) = prefs.edit().putInt("auto_cash_reserve", value.coerceIn(0, 80)).apply()
+
+    var autoCooldownDays: Int
+        get() = prefs.getInt("auto_cooldown_days", 5)
+        set(value) = prefs.edit().putInt("auto_cooldown_days", value.coerceIn(0, 60)).apply()
+
+    /** Le pilote vend-il lui-même les positions test (et remplace donc les alertes Vendre/Alléger test) ? */
+    val autoSellsTest: Boolean get() = autoPilotEnabled && autoSellEnabled
+
     var peaOnly: Boolean
         get() = prefs.getBoolean("pea_only", false)
         set(value) = prefs.edit().putBoolean("pea_only", value).apply()

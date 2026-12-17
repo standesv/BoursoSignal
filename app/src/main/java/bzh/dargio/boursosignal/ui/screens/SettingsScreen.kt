@@ -318,9 +318,10 @@ fun SettingsScreen(container: AppContainer, onBacktest: () -> Unit, onBilan: () 
             HorizontalDivider()
             Text("Mode test (portefeuille fictif)", fontWeight = FontWeight.SemiBold)
             Text(
-                "Teste l'efficacité des signaux avec de l'argent fictif, sans aucun risque. Aucun ordre " +
-                    "n'est jamais passé automatiquement : l'app te notifie (achat, « Vendre », « Alléger ») et " +
-                    "c'est toi qui achètes ou vends, depuis la fiche de la valeur ou l'onglet Portefeuille.",
+                "Teste l'efficacité des signaux avec de l'argent fictif, sans aucun risque. Par défaut, l'app " +
+                    "te notifie (achat, « Vendre », « Alléger ») et c'est toi qui achètes ou vends, depuis la fiche " +
+                    "de la valeur ou l'onglet Portefeuille. Le pilote automatique ci-dessous peut le faire à ta place, " +
+                    "uniquement sur ce portefeuille test.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -358,6 +359,10 @@ fun SettingsScreen(container: AppContainer, onBacktest: () -> Unit, onBilan: () 
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
+
+            // ---- Pilote automatique (test uniquement) ----
+            HorizontalDivider()
+            AutoPilotSettings(container, paperEnabled = paperAccount?.enabled == true)
 
             // ---- Frais de courtage simulés ----
             HorizontalDivider()

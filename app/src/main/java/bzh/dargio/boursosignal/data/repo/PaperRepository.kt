@@ -76,7 +76,7 @@ class PaperRepository(
     }
 
     /** Achat manuel d'un nombre d'actions. Renvoie le nombre réellement acheté. */
-    suspend fun buyShares(ticker: String, price: Double, shares: Int): Int = manual("BUY", ticker, "Achat manuel (mode test)") { account ->
+    suspend fun buyShares(ticker: String, price: Double, shares: Int, reason: String = "Achat manuel (mode test)"): Int = manual("BUY", ticker, reason) { account ->
         PaperBroker.buyShares(account, ticker, price, shares, activeFee())
     }
 
@@ -86,12 +86,12 @@ class PaperRepository(
     }
 
     /** Vente manuelle d'un nombre d'actions. */
-    suspend fun sellShares(ticker: String, price: Double, shares: Int): Int = manual("SELL", ticker, "Vente manuelle (mode test)") { account ->
+    suspend fun sellShares(ticker: String, price: Double, shares: Int, reason: String = "Vente manuelle (mode test)"): Int = manual("SELL", ticker, reason) { account ->
         PaperBroker.sellShares(account, ticker, price, shares, activeFee())
     }
 
     /** Vente totale de la position. */
-    suspend fun sellAll(ticker: String, price: Double): Int = manual("SELL", ticker, "Vente manuelle (mode test)") { account ->
+    suspend fun sellAll(ticker: String, price: Double, reason: String = "Vente manuelle (mode test)"): Int = manual("SELL", ticker, reason) { account ->
         PaperBroker.sellAll(account, ticker, price, activeFee())
     }
 

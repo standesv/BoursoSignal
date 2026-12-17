@@ -456,6 +456,21 @@ private fun TestPortfolio(container: AppContainer, nameOf: (String) -> String, o
             )
         })
 
+        // Pilote automatique : rappel bien visible que les ordres de ce portefeuille partent seuls.
+        val autoOn = remember { container.settings.autoPilotEnabled }
+        if (autoOn) {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Pilote automatique actif", fontWeight = FontWeight.SemiBold, color = BullGreen)
+                    Text(
+                        "Les achats et ventes de ce portefeuille test sont passés tout seuls en séance. Chaque ordre " +
+                            "est notifié et noté « Pilote auto » dans le journal. Réglages → Pilote automatique pour l'arrêter.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        }
+
         Text("Positions fictives", fontWeight = FontWeight.SemiBold)
         if (positions.isEmpty()) {
             Text("Aucune position ouverte. Achète depuis la fiche d'une valeur (onglets Idées ou Valeurs).",

@@ -78,6 +78,9 @@ object PositionAlerts {
             return
         }
         if (!settings.notificationsEnabled) return
+        // Pilote automatique : il vend lui-même les positions test et notifie l'ordre passé ;
+        // pas d'alerte « Vendre / Alléger » en double pour ces positions.
+        if (isTest && settings.autoSellsTest) return
         val baseId = (ticker.hashCode() and 0xffff) + (if (isTest) 10 else 0)
         val reason = advice.reasons.firstOrNull() ?: "Conditions réunies"
         val already = settings.lastExitNotified(dedupKey)

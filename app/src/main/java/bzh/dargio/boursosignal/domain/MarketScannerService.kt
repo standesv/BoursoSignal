@@ -35,6 +35,10 @@ class MarketScannerService(
     private val _opportunities = MutableStateFlow<List<Opportunity>>(emptyList())
     val opportunities = _opportunities.asStateFlow()
 
+    /** Horodatage du dernier scan complet (0 = jamais dans ce processus). */
+    @Volatile var lastScanAt: Long = 0L
+        private set
+
     private val _scanning = MutableStateFlow(false)
     val scanning = _scanning.asStateFlow()
 
@@ -107,6 +111,7 @@ class MarketScannerService(
                 } else o
             }
             _opportunities.value = guarded
+            lastScanAt = System.currentTimeMillis()
             // Bilan (§23-1) : enregistre les idées d'achat pour mesurer ensuite leur résultat.
             guarded.filter { it.stance == Stance.BUY }.forEach {
                 advice.record(it.ticker, "BUY", "idee", it.date, it.price, reading?.regime?.name)

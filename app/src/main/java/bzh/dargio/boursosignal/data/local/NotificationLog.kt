@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.Flow
 /**
  * Trace de chaque notification envoyée (conseils sur positions, alertes de prix,
  * résultats, météo du marché, bilan), affichée dans l'écran Alertes.
- * kind = "SELL" | "TRIM" | "PRICE" | "EARNINGS" | "MARKET" | "WEEKLY".
+ * kind = "SELL" | "TRIM" | "PRICE" | "EARNINGS" | "MARKET" | "WEEKLY" | "AUTO_BUY" | "AUTO_TRIM" | "AUTO_SELL".
  */
 @Entity(tableName = "notification_log")
 data class NotificationLogEntity(

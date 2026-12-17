@@ -60,6 +60,24 @@ object Notifications {
             "$reason : vends ~la moitié pour sécuriser une partie des gains. Appuie pour ouvrir la fiche.", ticker, kind = "TRIM")
     }
 
+    /**
+     * Ordre passé par le pilote automatique (portefeuille test). [silent] : notifications
+     * coupées dans les Réglages, l'ordre est seulement gardé dans l'écran Alertes.
+     */
+    fun notifyAuto(context: Context, ticker: String, name: String, kind: String, qty: Int, price: Double, reason: String, silent: Boolean) {
+        val verb = when (kind) { "AUTO_BUY" -> "acheté"; "AUTO_TRIM" -> "allégé"; else -> "vendu" }
+        val title = "Test · Pilote auto : $verb $qty $name"
+        val body = "$qty action(s) à ${eur(price)}. $reason. Appuie pour ouvrir la fiche."
+        if (silent) {
+            runCatching {
+                (context.applicationContext as? BoursoSignalApp)?.container?.notificationLogRepository
+                    ?.record(kind, ticker, title, logText(body), null)
+            }
+        } else {
+            push(context, 970000 + (ticker.hashCode() and 0xffff) % 9999, title, body, ticker, kind = kind)
+        }
+    }
+
     /** Retire de la barre de notifications les conseils Vendre / Alléger d'une position soldée. */
     fun cancelExit(context: Context, ticker: String, isTest: Boolean) {
         val base = (ticker.hashCode() and 0xffff) + (if (isTest) 10 else 0)

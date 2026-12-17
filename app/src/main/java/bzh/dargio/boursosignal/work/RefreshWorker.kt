@@ -30,8 +30,8 @@ class RefreshWorker(appContext: Context, params: WorkerParameters) : CoroutineWo
         val container = app.container
         return try {
             // 1. Rafraîchissement des données (toujours, quelle que soit l'heure).
-            // Aucun ordre n'est passé automatiquement (ni achat ni vente, même en test) :
-            // les signaux sont seulement enregistrés puis notifiés.
+            // Aucun ordre réel n'est jamais passé. Seul le pilote automatique, s'il est activé,
+            // passe des ordres sur le portefeuille TEST (voir plus bas).
             container.signalRefresher.refreshAll()
             container.marketScannerService.scan()
 
@@ -66,6 +66,8 @@ class RefreshWorker(appContext: Context, params: WorkerParameters) : CoroutineWo
             PositionAlerts.checkRegime(applicationContext, container, now, refreshIndex = false)
             val pending = PositionAlerts.checkHeld(applicationContext, container, now)
             PositionAlerts.checkPriceAlerts(applicationContext, container, now)
+            // Pilote automatique (portefeuille test uniquement) : idées fraîches juste scannées.
+            AutoPilotRunner.run(applicationContext, container, now)
 
             // (c) Bilan des conseils : mesure ceux dont le résultat à 5 / 20 séances est connu.
             container.adviceRepository.evaluatePending(container.marketRepository)
