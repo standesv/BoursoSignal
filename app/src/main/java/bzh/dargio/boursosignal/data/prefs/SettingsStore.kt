@@ -126,6 +126,21 @@ class SettingsStore(context: Context) {
         get() = prefs.getInt("auto_cooldown_days", 5)
         set(value) = prefs.edit().putInt("auto_cooldown_days", value.coerceIn(0, 60)).apply()
 
+    /** Notifier chaque ordre du pilote (indépendant des autres notifications). */
+    var autoNotifyOrders: Boolean
+        get() = prefs.getBoolean("auto_notify_orders", true)
+        set(value) = prefs.edit().putBoolean("auto_notify_orders", value).apply()
+
+    /** Bilan du soir du pilote (après la clôture, s'il a passé des ordres dans la journée). */
+    var autoRecapEnabled: Boolean
+        get() = prefs.getBoolean("auto_recap", true)
+        set(value) = prefs.edit().putBoolean("auto_recap", value).apply()
+
+    /** Dernier jour (ISO) pour lequel le bilan du soir a été envoyé. */
+    var autoRecapDate: String?
+        get() = prefs.getString("auto_recap_date", null)
+        set(value) = prefs.edit().putString("auto_recap_date", value).apply()
+
     /** Le pilote vend-il lui-même les positions test (et remplace donc les alertes Vendre/Alléger test) ? */
     val autoSellsTest: Boolean get() = autoPilotEnabled && autoSellEnabled
 

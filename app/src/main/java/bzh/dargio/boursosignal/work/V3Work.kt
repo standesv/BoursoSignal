@@ -113,6 +113,7 @@ object PositionWatch {
         // sont fraîches, sinon un passage complet (scan + ordres) est lancé en tâche de fond.
         AutoPilotRunner.run(context, container, now)
         if (AutoPilotRunner.needsFreshScan(container, now)) AutoPilotWorker.enqueue(context)
+        AutoPilotRunner.maybeRecap(context, container, now)
         container.settings.lastScanAt = System.currentTimeMillis()
         WidgetSnapshot.refresh(context, container, pending)
     }

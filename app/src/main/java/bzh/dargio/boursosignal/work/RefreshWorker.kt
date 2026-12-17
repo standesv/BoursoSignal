@@ -68,6 +68,7 @@ class RefreshWorker(appContext: Context, params: WorkerParameters) : CoroutineWo
             PositionAlerts.checkPriceAlerts(applicationContext, container, now)
             // Pilote automatique (portefeuille test uniquement) : idées fraîches juste scannées.
             AutoPilotRunner.run(applicationContext, container, now)
+            AutoPilotRunner.maybeRecap(applicationContext, container, now)
 
             // (c) Bilan des conseils : mesure ceux dont le résultat à 5 / 20 séances est connu.
             container.adviceRepository.evaluatePending(container.marketRepository)

@@ -25,6 +25,9 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import bzh.dargio.boursosignal.di.AppContainer
 import bzh.dargio.boursosignal.ui.screens.AlertsScreen
+import bzh.dargio.boursosignal.ui.screens.PortfolioNav
+import bzh.dargio.boursosignal.work.Notifications as AppNotifications
+import androidx.navigation.NavHostController
 import bzh.dargio.boursosignal.ui.screens.BacktestLabScreen
 import bzh.dargio.boursosignal.ui.screens.BacktestScreen
 import bzh.dargio.boursosignal.ui.screens.BilanScreen
@@ -97,7 +100,7 @@ fun AppRoot(container: AppContainer, openRoute: String? = null, onRouteOpened: (
             composable(Dest.Portfolio.route) {
                 PortfolioScreen(container, onOpen = { navController.navigate("detail/$it") })
             }
-            composable(Dest.Alerts.route) { AlertsScreen(container, onOpen = { navController.navigate("detail/$it") }, onRoute = { navController.navigate(it) }) }
+            composable(Dest.Alerts.route) { AlertsScreen(container, onOpen = { navController.navigate("detail/$it") }, onRoute = { openAppRoute(navController, it) }) }
             composable(Dest.Settings.route) {
                 SettingsScreen(
                     container,
@@ -128,9 +131,23 @@ fun AppRoot(container: AppContainer, openRoute: String? = null, onRouteOpened: (
     // Appui sur une notification : ouverture directe de la fiche d'une valeur ou du Bilan.
     LaunchedEffect(openRoute) {
         val route = openRoute ?: return@LaunchedEffect
-        if (route == "bilan" || route.startsWith("detail/")) {
-            runCatching { navController.navigate(route) { launchSingleTop = true } }
-        }
+        openAppRoute(navController, route)
         onRouteOpened()
+    }
+}
+
+/** Ouvre un écran demandé par une notification ou par l'écran Alertes. */
+private fun openAppRoute(navController: NavHostController, route: String) {
+    runCatching {
+        when {
+            route == AppNotifications.ROUTE_PORTFOLIO_TEST -> {
+                PortfolioNav.requestTest()
+                navController.navigate(Dest.Portfolio.route) {
+                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                    launchSingleTop = true
+                }
+            }
+            route == "bilan" || route.startsWith("detail/") -> navController.navigate(route) { launchSingleTop = true }
+        }
     }
 }

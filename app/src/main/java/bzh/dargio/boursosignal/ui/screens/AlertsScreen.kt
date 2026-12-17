@@ -67,6 +67,7 @@ private fun kindLabel(kind: String): Pair<String, Color> = when (kind) {
     "AUTO_BUY" -> "▲ PILOTE AUTO · ACHAT" to BullGreen
     "AUTO_TRIM" -> "◐ PILOTE AUTO · ALLÈGEMENT" to AMBER
     "AUTO_SELL" -> "▼ PILOTE AUTO · VENTE" to BearRed
+    "AUTO_RECAP" -> "● PILOTE AUTO · BILAN DU JOUR" to NEUTRAL
     else -> "● ALERTE" to NEUTRAL
 }
 

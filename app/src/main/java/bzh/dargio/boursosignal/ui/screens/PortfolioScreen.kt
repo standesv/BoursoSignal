@@ -81,6 +81,13 @@ private val AMBER = Color(0xFFF59E0B)
 
 private enum class PortfolioMode { REAL, TEST }
 
+/** Demande d'ouverture directe sur l'onglet Test (bilan du pilote automatique). */
+object PortfolioNav {
+    @Volatile private var wantTest = false
+    fun requestTest() { wantTest = true }
+    fun consumeTest(): Boolean = wantTest.also { wantTest = false }
+}
+
 private data class PositionView(val position: PositionEntity, val price: Double?, val priceDate: String?, val advice: ExitAdvice?)
 
 /** Cours courant d'une position fictive + date de la séance correspondante. */
@@ -92,7 +99,7 @@ private fun parisToday(): String = LocalDate.now(ZoneId.of("Europe/Paris")).toSt
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PortfolioScreen(container: AppContainer, onOpen: (String) -> Unit) {
-    var mode by remember { mutableStateOf(PortfolioMode.REAL) }
+    var mode by remember { mutableStateOf(if (PortfolioNav.consumeTest()) PortfolioMode.TEST else PortfolioMode.REAL) }
     var showAdd by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val cashState by container.portfolioRepository.observeCash().collectAsState(initial = null)

@@ -44,6 +44,8 @@ internal fun AutoPilotSettings(container: AppContainer, paperEnabled: Boolean) {
     var perDay by remember { mutableStateOf(settings.autoMaxBuysPerDay) }
     var reserve by remember { mutableStateOf(settings.autoCashReservePct) }
     var cooldown by remember { mutableStateOf(settings.autoCooldownDays) }
+    var notifyOrders by remember { mutableStateOf(settings.autoNotifyOrders) }
+    var recap by remember { mutableStateOf(settings.autoRecapEnabled) }
     var runMsg by remember { mutableStateOf<String?>(null) }
     var running by remember { mutableStateOf(false) }
 
@@ -65,6 +67,14 @@ internal fun AutoPilotSettings(container: AppContainer, paperEnabled: Boolean) {
 
     SwitchRow("Acheter automatiquement", buy) { buy = it; settings.autoBuyEnabled = it }
     SwitchRow("Vendre et alléger automatiquement", sell) { sell = it; settings.autoSellEnabled = it }
+    SwitchRow("Me notifier chaque ordre passé", notifyOrders) { notifyOrders = it; settings.autoNotifyOrders = it }
+    Text(
+        "Achat, allègement ou vente : montant, frais, résultat et liquidités restantes. Ces notifications ont " +
+            "leur propre catégorie Android « Pilote automatique (test) » et partent même si les autres " +
+            "notifications sont coupées. Désactivées, les ordres restent visibles dans l'écran Alertes.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    SwitchRow("Bilan du soir (après la clôture)", recap) { recap = it; settings.autoRecapEnabled = it }
     ChoiceRow("Lignes détenues au maximum", listOf(3, 5, 6, 8, 10), maxPos, { "$it" }) { maxPos = it; settings.autoMaxPositions = it }
     ChoiceRow("Achats par jour au maximum", listOf(1, 2, 3, 5), perDay, { "$it" }) { perDay = it; settings.autoMaxBuysPerDay = it }
     ChoiceRow("Liquidités toujours gardées", listOf(0, 10, 20, 30), reserve, { "$it %" }) { reserve = it; settings.autoCashReservePct = it }
@@ -79,7 +89,7 @@ internal fun AutoPilotSettings(container: AppContainer, paperEnabled: Boolean) {
                 "Taille de chaque achat selon le plan chiffré (stop, 1 % du capital risqué, 20 % max par ligne), frais compris.",
                 "Pas plus de 2 lignes d'un même secteur, pas de rachat immédiat d'une valeur vendue.",
                 "« Alléger » vend la moitié une seule fois ; « Vendre » solde la ligne.",
-                "Chaque ordre est notifié (« Test · Pilote auto : … ») et noté dans le journal.",
+                "Chaque ordre est notifié (« Test · Pilote auto : … ») et noté dans le journal ; bilan chiffré le soir.",
             ).forEach { Text("· $it", style = MaterialTheme.typography.bodySmall) }
         }
     }

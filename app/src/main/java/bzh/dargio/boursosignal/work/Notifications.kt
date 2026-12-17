@@ -26,10 +26,17 @@ object Notifications {
     /** Extra de l'intent : écran à ouvrir (ex. « bilan »). */
     const val EXTRA_ROUTE = "bzh.dargio.boursosignal.extra.ROUTE"
 
+    /** Canal dédié aux ordres du pilote automatique : réglable à part dans Android. */
+    private const val AUTO_CHANNEL_ID = "autopilot"
+
     fun createChannel(context: Context) {
+        val manager = context.getSystemService(NotificationManager::class.java)
         val channel = NotificationChannel(CHANNEL_ID, "Signaux de marché", NotificationManager.IMPORTANCE_HIGH)
             .apply { description = "Alertes d'achat, de vente, d'allègement et conseils sur vos positions" }
-        context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        manager.createNotificationChannel(channel)
+        val auto = NotificationChannel(AUTO_CHANNEL_ID, "Pilote automatique (test)", NotificationManager.IMPORTANCE_HIGH)
+            .apply { description = "Ordres fictifs passés automatiquement sur le portefeuille test, et bilan du soir" }
+        manager.createNotificationChannel(auto)
     }
 
     /**
@@ -64,17 +71,30 @@ object Notifications {
      * Ordre passé par le pilote automatique (portefeuille test). [silent] : notifications
      * coupées dans les Réglages, l'ordre est seulement gardé dans l'écran Alertes.
      */
-    fun notifyAuto(context: Context, ticker: String, name: String, kind: String, qty: Int, price: Double, reason: String, silent: Boolean) {
+    fun notifyAuto(context: Context, ticker: String, name: String, kind: String, qty: Int, body: String, silent: Boolean) {
         val verb = when (kind) { "AUTO_BUY" -> "acheté"; "AUTO_TRIM" -> "allégé"; else -> "vendu" }
         val title = "Test · Pilote auto : $verb $qty $name"
-        val body = "$qty action(s) à ${eur(price)}. $reason. Appuie pour ouvrir la fiche."
-        if (silent) {
-            runCatching {
-                (context.applicationContext as? BoursoSignalApp)?.container?.notificationLogRepository
-                    ?.record(kind, ticker, title, logText(body), null)
-            }
-        } else {
-            push(context, 970000 + (ticker.hashCode() and 0xffff) % 9999, title, body, ticker, kind = kind)
+        val text = "$body Appuie pour ouvrir la fiche."
+        // Un identifiant par valeur ET par type d'ordre : un allègement puis une vente le même
+        // jour restent deux notifications distinctes.
+        val id = 960000 + ((ticker + kind).hashCode() and 0x7fffffff) % 30000
+        if (silent) logOnly(context, kind, ticker, title, text, null)
+        else push(context, id, title, text, ticker, kind = kind, channel = AUTO_CHANNEL_ID)
+    }
+
+    /** Bilan du soir du pilote automatique. Appui → portefeuille test. */
+    fun notifyAutoRecap(context: Context, title: String, body: String, silent: Boolean) {
+        if (silent) logOnly(context, "AUTO_RECAP", null, title, body, ROUTE_PORTFOLIO_TEST)
+        else push(context, 959999, title, body, route = ROUTE_PORTFOLIO_TEST, kind = "AUTO_RECAP", channel = AUTO_CHANNEL_ID)
+    }
+
+    /** Écran ouvert par l'appui sur le bilan du pilote. */
+    const val ROUTE_PORTFOLIO_TEST = "portfolio_test"
+
+    private fun logOnly(context: Context, kind: String, ticker: String?, title: String, body: String, route: String?) {
+        runCatching {
+            (context.applicationContext as? BoursoSignalApp)?.container?.notificationLogRepository
+                ?.record(kind, ticker, title, logText(body), route)
         }
     }
 
@@ -127,7 +147,7 @@ object Notifications {
      */
     private fun push(
         context: Context, id: Int, title: String, body: String,
-        ticker: String? = null, route: String? = null, kind: String? = null,
+        ticker: String? = null, route: String? = null, kind: String? = null, channel: String = CHANNEL_ID,
     ): Boolean {
         if (kind != null) runCatching {
             (context.applicationContext as? BoursoSignalApp)?.container?.notificationLogRepository
@@ -141,7 +161,7 @@ object Notifications {
             if (route != null) putExtra(EXTRA_ROUTE, route)
         }
         val tap = PendingIntent.getActivity(context, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        val notification = NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle(title)
             .setContentText(body)

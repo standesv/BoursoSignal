@@ -9,6 +9,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import bzh.dargio.boursosignal.BoursoSignalApp
+import bzh.dargio.boursosignal.data.local.PaperTradeEntity
 import bzh.dargio.boursosignal.di.AppContainer
 import bzh.dargio.boursosignal.domain.signals.AutoCandidate
 import bzh.dargio.boursosignal.domain.signals.AutoHolding
@@ -16,6 +17,9 @@ import bzh.dargio.boursosignal.domain.signals.AutoOrderKind
 import bzh.dargio.boursosignal.domain.signals.AutoPilot
 import bzh.dargio.boursosignal.domain.signals.AutoPilotConfig
 import bzh.dargio.boursosignal.domain.signals.ExitAction
+import bzh.dargio.boursosignal.domain.signals.LedgerTrade
+import bzh.dargio.boursosignal.domain.signals.MarketClock
+import bzh.dargio.boursosignal.domain.signals.TradeLedger
 import bzh.dargio.boursosignal.domain.signals.Regime
 import bzh.dargio.boursosignal.domain.signals.Stance
 import kotlinx.coroutines.flow.first
@@ -24,6 +28,7 @@ import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.util.Locale
 
 /**
  * Pilote automatique du portefeuille TEST : applique lui-même les conseils (achat,
@@ -119,10 +124,14 @@ object AutoPilotRunner {
             now, cfg, strategy, account.cash, equity, holdings, candidates, lastSales, buysToday, s.activeFeeProfile(),
         )
 
-        // 4. Exécution sur le portefeuille test, puis notification de chaque ordre passé.
+        // 4. Exécution sur le portefeuille test, puis notification de chaque ordre passé,
+        //    avec le détail chiffré (montant, frais, résultat, liquidités restantes).
+        val fee = s.activeFeeProfile()
+        val before = paper.observePositions().first().associateBy { it.ticker }
         var done = 0
         for (o in orders) {
             val name = PositionAlerts.displayName(container, o.ticker)
+            val held = before[o.ticker]
             val qty = when (o.kind) {
                 AutoOrderKind.SELL -> paper.sellAll(o.ticker, o.price, "$REASON_PREFIX : vente · ${o.reason}").also {
                     if (it > 0) { s.setLastExitNotified("test:${o.ticker}", null); Notifications.cancelExit(context, o.ticker, true) }
@@ -135,10 +144,80 @@ object AutoPilotRunner {
             if (qty <= 0) continue
             done++
             val kind = when (o.kind) { AutoOrderKind.BUY -> "AUTO_BUY"; AutoOrderKind.TRIM -> "AUTO_TRIM"; AutoOrderKind.SELL -> "AUTO_SELL" }
-            Notifications.notifyAuto(context, o.ticker, name, kind, qty, o.price, o.reason, silent = !s.notificationsEnabled)
+            val cashAfter = paper.observeAccount().first()?.cash
+            val gross = qty * o.price
+            val f = fee.feeFor(gross)
+            val body = buildString {
+                if (o.kind == AutoOrderKind.BUY) {
+                    append("Achat de $qty action(s) à ${eur(o.price)}, soit ${eur(gross + f)} frais compris (${eur(f)}).")
+                } else {
+                    val avg = held?.avgPrice
+                    append("Vente de $qty action(s) à ${eur(o.price)}")
+                    if (avg != null && avg > 0) {
+                        val net = gross - f - qty * avg
+                        append(" (PRU ${eur(avg)}). Résultat : ${eurSigned(net)} (${pctSigned(net / (qty * avg) * 100)}), frais de vente déduits.")
+                    } else append(".")
+                    if (o.kind == AutoOrderKind.TRIM && held != null) {
+                        append(" Il reste ${"%.0f".format(held.quantity - qty)} action(s).")
+                    }
+                }
+                append(" Raison : ${o.reason}.")
+                if (cashAfter != null) append(" Liquidités test : ${eur(cashAfter)}.")
+            }
+            Notifications.notifyAuto(context, o.ticker, name, kind, qty, body, silent = !s.autoNotifyOrders)
         }
         done
     }
+
+    /**
+     * Bilan du soir : après la clôture, un jour de Bourse où le pilote a passé au moins
+     * un ordre, une notification résume la journée (une seule par jour).
+     */
+    suspend fun maybeRecap(context: Context, container: AppContainer, now: LocalDateTime) {
+        val s = container.settings
+        if (!s.autoPilotEnabled || !s.autoRecapEnabled) return
+        val day = now.toLocalDate()
+        if (day.dayOfWeek.value >= 6 || now.toLocalTime().isBefore(MarketClock.CLOSE)) return
+        if (s.autoRecapDate == day.toString()) return
+        val paper = container.paperRepository
+        if (!paper.isEnabled()) return
+        val trades = paper.observeTrades().first()
+        val todays = trades.filter { it.date == day.toString() && it.reason.startsWith(REASON_PREFIX) }
+        s.autoRecapDate = day.toString()
+        if (todays.isEmpty()) return
+
+        val ledger = TradeLedger.replay(
+            trades.sortedWith(compareBy<PaperTradeEntity>({ it.createdAt }, { it.id }))
+                .map { LedgerTrade(it.id, it.ticker, it.type == "BUY", it.quantity, it.price, it.fees) },
+            feesInPru = false,
+        )
+        val realized = todays.filter { it.type == "SELL" }.sumOf { ledger[it.id]?.netResult ?: 0.0 }
+        val buys = todays.count { it.type == "BUY" }
+        val trims = todays.count { it.type == "SELL" && it.reason.startsWith("$REASON_PREFIX : allègement") }
+        val sells = todays.count { it.type == "SELL" } - trims
+        val parts = buildList {
+            if (buys > 0) add("$buys achat(s)")
+            if (trims > 0) add("$trims allègement(s)")
+            if (sells > 0) add("$sells vente(s)")
+        }
+        val snapshot = PortfolioSnapshots.test(container)
+        val body = buildString {
+            append(parts.joinToString(", ").replaceFirstChar { it.uppercase() }).append(".")
+            if (trims + sells > 0) append(" Résultat réalisé : ${eurSigned(realized)}, tous frais inclus.")
+            if (snapshot != null) {
+                append(" Portefeuille test : ${eur(snapshot.total)}")
+                val start = snapshot.initialCapital
+                if (start != null && start > 0) append(" (${pctSigned((snapshot.total - start) / start * 100)} depuis le départ)")
+                append(".")
+            }
+            append(" Appuie pour voir le journal.")
+        }
+        Notifications.notifyAutoRecap(context, "Test · Pilote auto : bilan du jour", body, silent = !s.autoNotifyOrders)
+    }
+
+    private fun eur(v: Double) = String.format(Locale.FRANCE, "%.2f €", v)
+    private fun eurSigned(v: Double) = String.format(Locale.FRANCE, "%+.2f €", v)
+    private fun pctSigned(v: Double) = String.format(Locale.FRANCE, "%+.1f %%", v)
 }
 
 /** Passage complet du pilote (scan des idées puis ordres), lancé quand les idées sont trop anciennes. */
